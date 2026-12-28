@@ -30,4 +30,4 @@ def authorize_creds(creds_path: str = DEFAULT_CREDS_PATH, token_path: str = DEFA
         with open(token_path, 'wb') as token_file:
             pickle.dump(creds, token_file)
 
-    return build('webmasters', 'v3', credentials=creds)
+    return build('webmasters', 'v3', credentials=creds, cache_discovery=False)
