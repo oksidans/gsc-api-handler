@@ -13,6 +13,16 @@ SCOPES = ['https://www.googleapis.com/auth/webmasters.readonly']
 DEFAULT_DIMENSIONS = ['country', 'device', 'query', 'page', 'date']
 DEFAULT_DB_TABLE = 'gsc_data'
 
+# === AI reporting constants ===
+_AI_SUPPORTED_TYPES = frozenset({"web", "webMultimodal", "discover"})
+_ALL_TYPES = frozenset({"web", "webMultimodal", "discover", "news", "image", "video", "googleNews"})
+_VALID_SCOPES = frozenset({"generativeAi", "overall"})
+# position is not returned for these type/scope combinations (per Google API docs)
+_NO_POSITION_TYPES = frozenset({"discover", "googleNews"})
+_DEFAULT_AI_DIMENSIONS = ["page", "country", "device"]
+_MAX_ROW_LIMIT = 25000
+_MIN_ROW_LIMIT = 1
+
 def fetch_and_store_gsc_data(
     site_url: str,
     db_path: str,
@@ -114,3 +124,145 @@ def fetch_and_store_gsc_data(
 
     conn.close()
     return total_rows
+
+
+def fetch_search_analytics(
+    site_url: str,
+    creds_path: str,
+    token_path: str,
+    start_date: str,
+    end_date: str,
+    search_type: str = "web",
+    scope: str = "generativeAi",
+    dimensions: list[str] = None,
+    row_limit: int = 1000,
+) -> list[dict]:
+    """
+    Fetch Google Search Console search analytics data and return as a list of dicts.
+
+    Unlike fetch_and_store_gsc_data(), this function does not write to SQLite.
+    It is intended for direct programmatic access, including Generative AI reporting.
+
+    Args:
+        site_url:    GSC property URL (e.g. 'sc-domain:example.com').
+        creds_path:  Path to the OAuth client secrets JSON file.
+        token_path:  Path to the OAuth token pickle file.
+        start_date:  Start date in YYYY-MM-DD format (required, no default).
+        end_date:    End date in YYYY-MM-DD format (required, no default).
+        search_type: GSC search type. One of: web, webMultimodal, discover,
+                     news, image, video, googleNews. Default: "web".
+                     Only "web", "webMultimodal", and "discover" support
+                     scope="generativeAi".
+        scope:       Reporting scope. "generativeAi" (default) returns
+                     performance in generative AI features only.
+                     "overall" returns standard search analytics.
+                     Generative AI data is available from 2026-05-18 onwards.
+        dimensions:  List of dimensions to group by. Default for generativeAi
+                     scope: ["page", "country", "device"].
+                     The "query" dimension is not supported with
+                     scope="generativeAi".
+        row_limit:   Rows per API request (1–25000). Default: 1000.
+
+    Returns:
+        List of dicts. Each dict contains dimension key-value pairs plus
+        "clicks", "impressions", "ctr", and "position". For
+        scope="generativeAi" or search_type="discover"/"googleNews",
+        "position" is always None (the API does not provide it).
+
+    Raises:
+        ValueError:   For invalid parameters or unsupported type/scope
+                      combinations. Raised before any API call is made.
+        RuntimeError: For API transport failures or Google API errors.
+                      Raised immediately; partial results are not returned.
+    """
+    # --- Validate before any I/O ---
+    if scope not in _VALID_SCOPES:
+        raise ValueError(
+            f"scope must be one of {sorted(_VALID_SCOPES)}, got {scope!r}"
+        )
+    if search_type not in _ALL_TYPES:
+        raise ValueError(
+            f"search_type must be one of {sorted(_ALL_TYPES)}, got {search_type!r}"
+        )
+    if scope == "generativeAi" and search_type not in _AI_SUPPORTED_TYPES:
+        raise ValueError(
+            f"search_type {search_type!r} is not supported with scope='generativeAi'. "
+            f"Supported types: {sorted(_AI_SUPPORTED_TYPES)}"
+        )
+    if not (_MIN_ROW_LIMIT <= row_limit <= _MAX_ROW_LIMIT):
+        raise ValueError(
+            f"row_limit must be between {_MIN_ROW_LIMIT} and {_MAX_ROW_LIMIT}, got {row_limit}"
+        )
+
+    dims = dimensions if dimensions is not None else list(_DEFAULT_AI_DIMENSIONS)
+
+    if len(dims) != len(set(dims)):
+        raise ValueError(f"dimensions contains duplicates: {dims}")
+    if scope == "generativeAi" and "query" in dims:
+        raise ValueError(
+            "'query' dimension is not supported with scope='generativeAi'"
+        )
+
+    try:
+        start = datetime.strptime(start_date, "%Y-%m-%d").date()
+        end = datetime.strptime(end_date, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValueError(
+            f"Dates must be in YYYY-MM-DD format: {exc}"
+        ) from exc
+    if start > end:
+        raise ValueError(
+            f"start_date ({start_date}) must not be after end_date ({end_date})"
+        )
+
+    # --- Auth ---
+    service = authorize_creds(creds_path, token_path)
+
+    # --- Pagination ---
+    position_available = (
+        scope != "generativeAi" and search_type not in _NO_POSITION_TYPES
+    )
+    results: list[dict] = []
+    start_row = 0
+    max_pages = 10_000  # finite guard against infinite loops
+
+    for _ in range(max_pages):
+        request_body = {
+            "startDate": start_date,
+            "endDate": end_date,
+            "type": search_type,
+            "scope": scope,
+            "dimensions": dims,
+            "rowLimit": row_limit,
+            "startRow": start_row,
+        }
+
+        try:
+            response = service.searchanalytics().query(
+                siteUrl=site_url,
+                body=request_body,
+            ).execute()
+        except Exception as exc:
+            raise RuntimeError(
+                f"GSC API request failed at startRow={start_row}: {exc}"
+            ) from exc
+
+        rows = response.get("rows") or []
+        if not rows:
+            break
+
+        for row in rows:
+            keys = row.get("keys", [])
+            entry: dict = dict(zip(dims, keys))
+            entry["clicks"] = row.get("clicks")
+            entry["impressions"] = row.get("impressions")
+            entry["ctr"] = row.get("ctr")
+            entry["position"] = row.get("position") if position_available else None
+            results.append(entry)
+
+        if len(rows) < row_limit:
+            break
+
+        start_row += row_limit
+
+    return results

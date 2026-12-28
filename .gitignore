@@ -15,8 +15,9 @@ dist/
 build/
 *.egg-info/
 
-# Local
+# Local scripts (not under tests/)
 test_*.py
+!tests/test_*.py
 
 # Remove credentials !!IMportant
 gsc_credentials/

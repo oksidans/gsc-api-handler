@@ -7,7 +7,7 @@ name = "gsc-api-handler"
 dynamic = ["version"]
 description = "Fetches data from Google Search Console and stores it into SQLite"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "MIT"
 keywords = []
 authors = [
@@ -16,12 +16,11 @@ authors = [
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: Implementation :: CPython",
-  "Programming Language :: Python :: Implementation :: PyPy",
 ]
 dependencies = [
   "google-api-python-client >=2.100.0",
@@ -59,6 +58,9 @@ exclude = [
     ".mypy_cache/",         # MyPy cache
     ".git/",                # Git repository data
     "*.json",               # General JSON exclusion (use with caution, but good for client_secret.json if it's outside src/)
+    "CLAUDE.md",            # Developer guidance — not part of the public package
+    "GSC_API_HANDLER_PROJECT_CHECKPOINT.md",  # Private release checkpoint
+    "gsc_smoke_test.py",    # Owner-operated live API test script
 ]
 # -------------------------------------------
 
