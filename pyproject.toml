@@ -5,11 +5,29 @@ build-backend = "hatchling.build"
 [project]
 name = "gsc-api-handler"
 dynamic = ["version"]
-description = "Fetches data from Google Search Console and stores it into SQLite"
+description = "Python library for Google Search Console API: Generative AI reporting, AI search performance metrics, SEO analytics, and SQLite data extraction."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-keywords = []
+keywords = [
+  "google-search-console",
+  "search-console-api",
+  "gsc-api",
+  "generative-ai",
+  "ai-overviews",
+  "ai-mode",
+  "ai-search",
+  "ai-seo",
+  "seo",
+  "technical-seo",
+  "seo-analytics",
+  "search-analytics",
+  "web-multimodal",
+  "google-api",
+  "sqlite",
+  "data-extraction",
+  "seo-automation",
+]
 authors = [
   { name = "oksidans", email = "zmiroljub.zivkovic@gmail.com" },
 ]
