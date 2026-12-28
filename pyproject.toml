@@ -58,6 +58,9 @@ exclude = [
     ".mypy_cache/",         # MyPy cache
     ".git/",                # Git repository data
     "*.json",               # General JSON exclusion (use with caution, but good for client_secret.json if it's outside src/)
+    "CLAUDE.md",            # Developer guidance — not part of the public package
+    "GSC_API_HANDLER_PROJECT_CHECKPOINT.md",  # Private release checkpoint
+    "gsc_smoke_test.py",    # Owner-operated live API test script
 ]
 # -------------------------------------------
 
