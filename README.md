@@ -5,12 +5,12 @@
 ## Features
 
 - OAuth 2.0 authorization with automatic token refresh
-- Fetch search analytics with full pagination support
+- Fetch search analytics with pagination
 - **Generative AI reporting** (`scope="generativeAi"`) — clicks, impressions, and CTR for AI-driven search features
 - Supported search types for AI scope: `web`, `webMultimodal`, `discover`
 - Classic search analytics stored directly to a local SQLite database
 - Returns data as Python `list[dict]` for direct programmatic use
-- Input validation before any API call — invalid parameters raise `ValueError` immediately
+- `fetch_search_analytics` and `fetch_search_analytics_result` validate their arguments before any API call and raise `ValueError` for invalid ones
 - **Structured results for production ingestion** (`fetch_search_analytics_result`) — typed errors, response metadata, pagination accounting, time limits and non-interactive authentication
 
 ---
@@ -91,6 +91,29 @@ else:
     print(result.metadata.first_incomplete_date)
 ```
 
+**Signature:**
+
+```python
+fetch_search_analytics_result(
+    site_url: str,
+    *,
+    start_date: str,            # required, YYYY-MM-DD, Pacific Time
+    end_date: str,              # required, YYYY-MM-DD, inclusive
+    scope: str,                 # "overall" or "generativeAi"
+    search_type: str,
+    dimensions: Sequence[str],
+    credentials: Credentials | None = None,
+    service: Resource | None = None,
+    data_state: str = "final",
+    aggregation_type: str | None = None,
+    dimension_filter_groups: Sequence[Mapping] | None = None,
+    row_limit: int = 25_000,
+    max_pages: int = 100,
+    request_timeout: float = 60.0,
+    deadline: float = 600.0,
+) -> SearchAnalyticsResult
+```
+
 `scope`, `search_type` and `dimensions` are required and are sent exactly as given. `dimensions=[]` requests ungrouped totals.
 
 | Parameter | Default | Meaning |
@@ -155,13 +178,14 @@ The function never opens a browser, prompts, or reads or writes credential files
 - **`credentials`** accepts exactly `google.oauth2.credentials.Credentials` and `google.oauth2.service_account.Credentials`. Credentials with interactive reauthentication or a custom `refresh_handler` are rejected. Refreshed tokens stay in memory; saving them is up to you. Requests are sent once, with no redirects and no resend after HTTP 401.
 - **`service`** accepts any Google API service object, such as the one returned by `authorize_creds`. Its own HTTP settings control timeouts, redirects and resends, and this library cannot limit them.
 
+The library never retries a query itself. Whether, when and how often to retry is the caller's decision.
+
 #### Limitations
 
 - **The deadline is cooperative, not a hard guarantee.** DNS lookups, slowly arriving HTTP headers, credential refresh and an injected `service` can exceed it. Use a process-level timeout if you need a strict limit.
 - `google-auth` makes 3 or 4 attempts when the token endpoint is unavailable. This cannot be disabled.
 - Completed pagination does not mean complete data. Google returns top rows, at most 50,000 per day per search type, and pages are not a consistent snapshot, so rows may repeat or be missed.
 - All rows are held in memory. Prefer one day per call for large properties.
-- On Python 3.12, `requests==2.28.2` with `urllib3==1.26.5` passed the structured API and transport tests; older versions admitted by the declared ranges are not all compatible. Dependency metadata remains unchanged pending a compatibility decision.
 
 ---
 
@@ -329,7 +353,13 @@ On first run, `authorize_creds` opens a browser for OAuth consent. The resulting
 - `requests`
 - `urllib3`
 
-All versions are specified in `pyproject.toml`.
+Version constraints are specified in `pyproject.toml`. They are unchanged from v1.1.0, except that `urllib3`, which `requests` already installs, is now declared directly without a version restriction.
+
+The declared minimums do not mean that every combination works on every Python version:
+
+- **Tested on Python 3.12:** current releases, `requests==2.28.2` with `urllib3==1.26.18`, and `requests==2.25.0` with `urllib3==1.26.5`.
+- **Known not to work on Python 3.12:** `requests==2.18.0` with `urllib3==1.21.1`, and `requests==2.24.0` with `urllib3==1.25.11`. They fail on import in v1.1.0 as well.
+- Other old combinations are untested. A normal installation selects current releases.
 
 ---
 

@@ -5,15 +5,25 @@ The full parameter, result and error tables are in the README section
 
 ## Install
 
+Version 1.2.0 is not yet published to PyPI. Once it is:
+
 ```bash
-sha256sum dist/gsc_api_handler-1.2.0-py3-none-any.whl
-python -m pip install dist/gsc_api_handler-1.2.0-py3-none-any.whl
+python -m pip install gsc-api-handler==1.2.0
+```
+
+Until then, use the local release candidate:
+
+```bash
+sha256sum dist/final-1.2.0-ci/gsc_api_handler-1.2.0-py3-none-any.whl
+python -m pip install dist/final-1.2.0-ci/gsc_api_handler-1.2.0-py3-none-any.whl
 ```
 
 | Artifact | Bytes | SHA-256 |
 |---|---|---|
-| `dist/gsc_api_handler-1.2.0-py3-none-any.whl` | 29004 | `ad8e85b6ca9348396fa71fea391880171f3363c3f6993e852ad027acda28a85f` |
-| `dist/gsc_api_handler-1.2.0.tar.gz` | 44773 | `66d32dd0db083616437b86ae5c0fcafff621013473dcf94f244b881bb4c50e14` |
+| `dist/final-1.2.0-ci/gsc_api_handler-1.2.0-py3-none-any.whl` | 29359 | `f74ab0688285078af211f1cfe6ca3a1bdab5f83f934c4319653adaac622871d0` |
+| `dist/final-1.2.0-ci/gsc_api_handler-1.2.0.tar.gz` | 47042 | `552bbbff54b8c5faccb2a33b7d00d79af64ecb9e92868fcbe8b7281476e094de` |
+
+These files are not stored in Git. The files on PyPI are built by the publishing workflow; use the checksums shown there for the published version.
 
 ## Imports
 
@@ -91,4 +101,5 @@ else:
 - Duplicate handling across pages, since pages are not a consistent snapshot.
 - Memory: prefer one day per call for large properties.
 
-Acceptance testing by the consuming application has not been performed here.
+Each consuming application is responsible for its own integration testing. It is
+independent of the library's release, and no external results are recorded here.

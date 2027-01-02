@@ -35,19 +35,12 @@ jobs:
       - name: Run tests
         run: pytest
 
-  build-and-publish:
-    name: Build and publish to PyPI
+  build:
+    name: Build and validate
     needs: test
     runs-on: ubuntu-latest
-
-    
-    environment:
-      name: pypi
-      url: https://pypi.org/p/gsc-api-handler
-
-    permissions:
-      contents: read
-      id-token: write  
+    outputs:
+      sha256sums: ${{ steps.checksums.outputs.sha256sums }}
 
     steps:
       - name: Checkout repository
@@ -58,16 +51,104 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install build
+      # Pinned to the versions that produced the verified release candidates,
+      # so that checksums can be compared. Update them deliberately.
+      - name: Install build tools
+        run: python -m pip install build==1.6.1 hatchling==1.33.0 twine==7.0.0
 
-      - name: Build package
+      - name: Verify that the tag matches the package version
         run: |
-          python -m build
+          version="$(python -m hatchling version)"
+          if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "::error::$GITHUB_REF does not match package version $version"
+            exit 1
+          fi
+
+      # --no-isolation uses the pinned hatchling instead of the newest one.
+      - name: Build package
+        run: python -m build --no-isolation --outdir release/dist
+
+      - name: Verify that exactly the expected files were built
+        run: |
+          version="$(python -m hatchling version)"
+          expected="$(printf '%s\n' \
+            "gsc_api_handler-$version-py3-none-any.whl" \
+            "gsc_api_handler-$version.tar.gz")"
+          actual="$(LC_ALL=C ls -A release/dist)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Unexpected distribution files: $actual"
+            exit 1
+          fi
+
+      - name: Validate distributions
+        run: python -m twine check --strict release/dist/*
+
+      - name: Record checksums and contents for review
+        id: checksums
+        run: |
+          (cd release/dist && sha256sum -- *) > release/SHA256SUMS
+          {
+            echo "sha256sums<<END_OF_SUMS"
+            cat release/SHA256SUMS
+            echo "END_OF_SUMS"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## Distributions awaiting approval"
+            echo '```text'
+            cat release/SHA256SUMS
+            echo
+            python -m zipfile --list release/dist/*.whl
+            echo
+            tar -tzf release/dist/*.tar.gz
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat release/SHA256SUMS
+
+      - name: Upload distributions and checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  # The pause for manual approval comes from the required-reviewer rule of the
+  # "pypi" environment in the repository settings, not from this file.
+  publish:
+    name: Publish to PyPI
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    environment:
+      name: pypi
+      url: https://pypi.org/p/gsc-api-handler
+
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download distributions and checksums
+        uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release/
+
+      - name: Verify checksums
+        env:
+          EXPECTED: ${{ needs.build.outputs.sha256sums }}
+        run: |
+          if [ -z "$EXPECTED" ] || [ "$(cat release/SHA256SUMS)" != "$EXPECTED" ]; then
+            echo "::error::The checksum manifest differs from the build job"
+            exit 1
+          fi
+          cd release/dist
+          sha256sum --check --strict ../SHA256SUMS
+          if [ "$(find . -mindepth 1 | wc -l)" -ne "$(wc -l < ../SHA256SUMS)" ]; then
+            echo "::error::Unexpected files next to the distributions"
+            exit 1
+          fi
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
-        
-
+        with:
+          packages-dir: release/dist/
