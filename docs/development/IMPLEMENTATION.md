@@ -130,7 +130,9 @@ Build: `build` 1.6.1, `hatchling` 1.33.0. Builds on Python 3.11.18 and 3.12.16 w
 
 | Set | File | Bytes | SHA-256 |
 |---|---|---|---|
-| **Recommended**, `dist/final-1.2.0-ci/` | wheel | 29359 | `f74ab0688285078af211f1cfe6ca3a1bdab5f83f934c4319653adaac622871d0` |
+| **Recommended**, `dist/final-1.2.0-audit/` | wheel | 29359 | `f74ab0688285078af211f1cfe6ca3a1bdab5f83f934c4319653adaac622871d0` |
+| | sdist | 47039 | `da8f4bc36f80e8ca81cc9ed96e35efb20be4128a1fde9e8824c2b1d9b75018d5` |
+| Before the final audit, `dist/final-1.2.0-ci/` (preserved) | wheel | 29359 | `f74ab0688285078af211f1cfe6ca3a1bdab5f83f934c4319653adaac622871d0` |
 | | sdist | 47042 | `552bbbff54b8c5faccb2a33b7d00d79af64ecb9e92868fcbe8b7281476e094de` |
 | Before the CI package check, `dist/final-1.2.0-pipeline/` (preserved) | wheel | 29359 | `f74ab0688285078af211f1cfe6ca3a1bdab5f83f934c4319653adaac622871d0` |
 | | sdist | 46421 | `53b9db272f88289337d0979e376017a7f533798b92a928181d2c8c87b37b5675` |
@@ -141,7 +143,7 @@ Build: `build` 1.6.1, `hatchling` 1.33.0. Builds on Python 3.11.18 and 3.12.16 w
 | Superseded before audit remediation (temporary copies only) | wheel | 28186 | `dcdbf66300fb51caac23328fb7da88d8b10e49d7bbf0ad3dcf7d2a93d08313aa` |
 | | sdist | 42605 | `08bd1bcf8e55181a687e41c0a5456fb72323c5c8b6ab7bc5da2d93e21fcc0dc3` |
 
-The wheels of the three newest sets are byte-identical. Their sdists differ only in files they contain: `ci.yml` in the recommended set, and before that `publish.yml` and `CHANGELOG.md`. Compared with the audited set, the README, the package description generated from it, and the wheel's `RECORD` also differ. All Python files are identical. No artifact is approved for publication until the owner says so.
+The wheels of the four newest sets are byte-identical. Their sdists differ only in files they contain: `ci.yml` in the two newest sets, and before that `publish.yml` and `CHANGELOG.md`. `CONSUMER_HANDOFF.md` lists the set from before the final audit; its wheel is the same file. Compared with the audited set, the README, the package description generated from it, and the wheel's `RECORD` also differ. All Python files are identical. No artifact is approved for publication until the owner says so.
 
 ## Remaining publication activities
 
@@ -159,7 +161,27 @@ Verified locally: `actionlint` with `shellcheck` on both workflows; each workflo
 
 Not verified until a real GitHub run: the new CI package job and its checksums, artifact transfer between jobs, the approval pause, and Trusted Publishing from the new job.
 
-**Open owner action:** when checked on 2027-01-02, the `pypi` environment had no protection rules and allowed administrator bypass. Until a required reviewer is configured, publication after a tag push is automatic.
+**`pypi` environment.** The first check on 2027-01-02 found no protection rules. The owner then configured the environment the same day:
+
+| Setting | Value | Evidence |
+|---|---|---|
+| Required reviewer | `oksidans` | GitHub API and owner screenshots |
+| Prevent self-review | Disabled | GitHub API and owner screenshots |
+| Administrator bypass | Disabled | GitHub API and owner screenshots |
+| Wait timer | Disabled | GitHub API and owner screenshots |
+| Deployment rule | Tags matching `v*` only; no branches | GitHub API and owner screenshots |
+| Existing tags matching the rule | 4 | Owner screenshots and the remote tag list |
+| Environment secrets and variables | None | Owner screenshots only |
+
+The API evidence comes from unauthenticated read-only requests to the public repository. The settings are verified, but no release run has yet demonstrated the approval pause.
+
+### Final release commit audit
+
+| Finding | State |
+|---|---|
+| R01 Outdated `pypi` environment status in this document | Corrected above |
+| R02 No workflow-level permissions in `ci.yml` | `contents: read` declared for the whole workflow |
+| R03 Environment settings not independently verified | Verified through the GitHub API, except secrets and variables |
 
 Integration status, not a release gate: no external consumer acceptance result has been recorded.
 
