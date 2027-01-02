@@ -11,7 +11,7 @@
 - Classic search analytics stored directly to a local SQLite database
 - Returns data as Python `list[dict]` for direct programmatic use
 - Input validation before any API call — invalid parameters raise `ValueError` immediately
-- Clear `RuntimeError` on API failures; partial results are never silently returned
+- **Structured results for production ingestion** (`fetch_search_analytics_result`) — typed errors, response metadata, pagination accounting, time limits and non-interactive authentication
 
 ---
 
@@ -51,6 +51,119 @@ The OAuth token file is created automatically after the first successful browser
 ---
 
 ## Usage
+
+### Which function to use
+
+| Function | Use it for |
+|---|---|
+| `fetch_search_analytics_result` | Production services that must tell empty results from failures (v1.2.0, recommended) |
+| `fetch_search_analytics` | Simple scripts that need a `list[dict]` |
+| `fetch_and_store_gsc_data` | Simple local SQLite exports |
+
+### Structured results — `fetch_search_analytics_result` (v1.2.0)
+
+```python
+from google.oauth2.credentials import Credentials
+from gsc_api_handler import (
+    DeadlineExceededError, QuotaExceededError, RateLimitError,
+    SearchAnalyticsError, fetch_search_analytics_result,
+)
+
+credentials = Credentials.from_authorized_user_file("authorized_user.json")
+
+try:
+    result = fetch_search_analytics_result(
+        "sc-domain:example.com",
+        start_date="2026-12-01",
+        end_date="2026-12-01",
+        scope="overall",
+        search_type="web",
+        dimensions=["country", "device", "query", "page", "date"],
+        credentials=credentials,
+        data_state="all",
+    )
+except (QuotaExceededError, RateLimitError) as error:
+    ...  # your retry policy decides; the library never retries a query
+except SearchAnalyticsError as error:
+    print(error.category, error.http_status, error.reason, error.request_count)
+else:
+    print(result.row_count, result.completion_reason)   # 0 rows is a success
+    print(result.metadata.first_incomplete_date)
+```
+
+`scope`, `search_type` and `dimensions` are required and are sent exactly as given. `dimensions=[]` requests ungrouped totals.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `credentials` / `service` | — | Exactly one is required |
+| `data_state` | `"final"` | `"final"`, `"all"` or `"hourly_all"` |
+| `aggregation_type` | `None` | Sent only when given; `byNewsShowcasePanel` requires a `NEWS_SHOWCASE` equality filter on `searchAppearance` |
+| `dimension_filter_groups` | `None` | Filters in Google's request format |
+| `row_limit` | `25000` | Rows per page (1–25000) |
+| `max_pages` | `100` | Maximum query executions |
+| `request_timeout` | `60.0` | Seconds for one HTTP operation |
+| `deadline` | `600.0` | Seconds for the whole call |
+
+#### Result
+
+`SearchAnalyticsResult` has these fields. `to_dict()` returns an independent JSON-compatible copy, with tuples as lists.
+
+| Field | Meaning |
+|---|---|
+| `rows` | Flat dictionaries: dimensions plus `clicks`, `impressions`, `ctr`, `position` |
+| `context` | The effective request |
+| `row_count` | Validated rows |
+| `page_count` | Validated response pages, including an empty last page |
+| `request_count` | Logical query executions started, after the query and its execution method are ready. This is not a count of physical HTTP requests and excludes token refreshes |
+| `completion_reason` | `"short_page"` or `"empty_page"` |
+| `metadata` | `status`, `first_incomplete_date`, `first_incomplete_hour`, `conflicting_fields` and raw `pages` |
+| `response_aggregation_type`, `response_aggregation_type_status`, `response_aggregation_types` | Value returned by Google, its status, and the value per page |
+| `unavailable_metrics` | `("position",)` where Google does not supply it; the row value is then `None` |
+| `limitations` | Codes explained in `SOURCE_LIMITATIONS` |
+| `library_version` | Version that produced the result |
+
+The dataclasses are frozen, but `rows` and nested dictionaries remain mutable.
+
+Metadata and aggregation status is `"absent"`, `"consistent"`, `"partial"` (some pages had no value) or `"conflicting"` (the consolidated value is `None`; the evidence stays in the per-page fields). Google supplies `first_incomplete_date` only for `data_state="all"`, grouped by `date`, when the range contains incomplete days. **Absent metadata does not prove that data is final.**
+
+#### Errors
+
+Every error derives from `SearchAnalyticsError` (a `RuntimeError`) and carries `category`, `http_status`, `reason`, `request_count`, `page_count`, `rows_retrieved`, `start_row` and `cause_type`. Messages never include credentials or response bodies. If any page fails, no rows are returned.
+
+`reason` contains only a reviewed, non-sensitive Google or OAuth error code. Unknown, malformed and arbitrary response reasons become `None`, including identifier-shaped values. Use `category` and `http_status` for primary diagnostics.
+
+| Error | `category` | Raised for |
+|---|---|---|
+| `InvalidRequestError` (also `ValueError`) | `invalid_request` | Invalid arguments, HTTP 400 |
+| `AuthenticationError` | `authentication` | HTTP 401, rejected refresh |
+| `AuthorizationError` | `authorization` | HTTP 403 with a documented permission reason |
+| `PropertyAccessError` | `property_access` | HTTP 404 |
+| `QuotaExceededError` | `quota` | Documented quota reasons |
+| `RateLimitError` | `rate_limit` | Documented rate-limit reasons, other HTTP 429 |
+| `TransportError` | `transport` | Connection failures |
+| `RequestTimeoutError` | `timeout` | `request_timeout` exceeded |
+| `DeadlineExceededError` | `deadline` | `deadline` exceeded |
+| `GoogleServerError` | `server` | HTTP 5xx, including the token endpoint |
+| `MalformedResponseError` | `malformed_response` | Unexpected structure, or an error body with HTTP 200 |
+| `IncompletePaginationError` | `incomplete_pagination` | `max_pages` reached before completion |
+| `UnknownApiError` | `unknown` | Anything ambiguous |
+
+#### Authentication
+
+The function never opens a browser, prompts, or reads or writes credential files.
+
+- **`credentials`** accepts exactly `google.oauth2.credentials.Credentials` and `google.oauth2.service_account.Credentials`. Credentials with interactive reauthentication or a custom `refresh_handler` are rejected. Refreshed tokens stay in memory; saving them is up to you. Requests are sent once, with no redirects and no resend after HTTP 401.
+- **`service`** accepts any Google API service object, such as the one returned by `authorize_creds`. Its own HTTP settings control timeouts, redirects and resends, and this library cannot limit them.
+
+#### Limitations
+
+- **The deadline is cooperative, not a hard guarantee.** DNS lookups, slowly arriving HTTP headers, credential refresh and an injected `service` can exceed it. Use a process-level timeout if you need a strict limit.
+- `google-auth` makes 3 or 4 attempts when the token endpoint is unavailable. This cannot be disabled.
+- Completed pagination does not mean complete data. Google returns top rows, at most 50,000 per day per search type, and pages are not a consistent snapshot, so rows may repeat or be missed.
+- All rows are held in memory. Prefer one day per call for large properties.
+- On Python 3.12, `requests==2.28.2` with `urllib3==1.26.5` passed the structured API and transport tests; older versions admitted by the declared ranges are not all compatible. Dependency metadata remains unchanged pending a compatibility decision.
+
+---
 
 ### Generative AI reporting — `fetch_search_analytics` (v1.1.0)
 
@@ -106,6 +219,15 @@ fetch_search_analytics(
 | `"webMultimodal"` | Yes                           |
 | `"discover"`      | Yes                           |
 | `"news"`, `"image"`, `"video"`, `"googleNews"` | No — raises `ValueError` |
+
+#### Known limitations of `fetch_search_analytics`
+
+Kept for compatibility; `fetch_search_analytics_result` handles all of these explicitly.
+
+- Exceptions raise `RuntimeError`, but an error body returned with HTTP 200 yields an empty list.
+- Pagination stops silently after 10,000 requests.
+- Rows are not validated.
+- With `scope="overall"`, omitted `dimensions` still default to `["page", "country", "device"]`.
 
 #### Generative AI data limitations
 
@@ -172,7 +294,13 @@ The `gsc_data` table (default name) contains:
 | `ctr`         | REAL    | Click-through rate        |
 | `position`    | REAL    | Average position in search results |
 
-Duplicate rows (same key combination) are silently ignored. Table name and dimensions are configurable.
+Table name and dimensions are configurable. Duplicate rows are ignored only when all five dimensions are requested, because SQLite treats missing (`NULL`) keys as distinct.
+
+**Known limitations**, kept for compatibility:
+
+- API failures are logged, not raised. The function can return `0` or a partial count after a failure.
+- The returned count is the number of rows fetched, including ignored duplicates.
+- Pagination can stop early if Google returns a row with an unexpected number of keys.
 
 ---
 
@@ -199,6 +327,7 @@ On first run, `authorize_creds` opens a browser for OAuth consent. The resulting
 - `python-decouple`
 - `oauthlib`
 - `requests`
+- `urllib3`
 
 All versions are specified in `pyproject.toml`.
 
