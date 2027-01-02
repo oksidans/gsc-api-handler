@@ -48,6 +48,7 @@ dependencies = [
   "google-auth-oauthlib >=1.0.0",
   "python-decouple >=3.8",
   "requests >=2.18.0",
+  "urllib3",
   "oauthlib >=3.0.0",
 ]
 
@@ -55,6 +56,7 @@ dependencies = [
 Documentation = "https://github.com/oksidans/gsc-api-handler#readme"
 Issues = "https://github.com/oksidans/gsc-api-handler/issues"
 Source = "https://github.com/oksidans/gsc-api-handler"
+Changelog = "https://github.com/oksidans/gsc-api-handler/blob/main/CHANGELOG.md"
 
 [tool.hatch.version]
 path = "src/gsc_api_handler/__about__.py"
@@ -76,6 +78,8 @@ exclude = [
     ".mypy_cache/",         # MyPy cache
     ".git/",                # Git repository data
     "*.json",               # General JSON exclusion (use with caution, but good for client_secret.json if it's outside src/)
+    "docs/development/",    # Internal development documentation
+    ".claude/",             # Local tool settings
     "CLAUDE.md",            # Developer guidance — not part of the public package
     "GSC_API_HANDLER_PROJECT_CHECKPOINT.md",  # Private release checkpoint
     "gsc_smoke_test.py",    # Owner-operated live API test script
